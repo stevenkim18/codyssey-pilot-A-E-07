@@ -19,7 +19,10 @@
 ├── .gitignore                 # *.csv, .venv/ 등 제외
 ├── data_gen.py                # 가상 은행 고객 데이터 10,000건 생성 스크립트
 ├── notebooks/
-│   └── mission.ipynb          # 전처리, 베이스라인, 회귀/분류 모델링, 정책 비교, 모델 저장
+│   ├── 01_split_and_baseline.ipynb        # Phase 1: 분할, 규칙 기반 베이스라인, 전처리 파이프라인
+│   ├── 02_credit_score_regression.ipynb   # Phase 2: 신용 점수 규제 회귀 (Ridge/Lasso)
+│   ├── 03_overdue_classification.ipynb    # Phase 3: 불균형 분류, RF 튜닝, 3종 모델 비교
+│   └── 04_cost_policy_and_export.ipynb    # Phase 4~5: 비용 기반 정책 비교 및 model.joblib 저장
 ├── app.py                     # FastAPI 예측 및 데이터 드리프트 점검 API 서버
 ├── model.joblib               # 학습된 분류 파이프라인, 임계값, 드리프트 기준 통계
 ├── decisions.jsonl            # 예측 요청 및 판정 기록 로그
@@ -44,8 +47,11 @@ uv pip install -r requirements.txt
 # 2. 데이터 생성 (finance_data.csv 10,000건 생성, Git 미포함)
 python data_gen.py
 
-# 3. 학습 및 평가 노트북 실행 (model.joblib 및 그래프 생성)
-jupyter nbconvert --to notebook --execute --inplace notebooks/mission.ipynb
+# 3. 학습 및 평가 노트북 순서대로 실행 (model.joblib 및 그래프 생성)
+jupyter nbconvert --to notebook --execute --inplace notebooks/01_split_and_baseline.ipynb
+jupyter nbconvert --to notebook --execute --inplace notebooks/02_credit_score_regression.ipynb
+jupyter nbconvert --to notebook --execute --inplace notebooks/03_overdue_classification.ipynb
+jupyter nbconvert --to notebook --execute --inplace notebooks/04_cost_policy_and_export.ipynb
 
 # 4. 예측 API 서버 기동
 uvicorn app:app --port 8000
@@ -61,12 +67,12 @@ curl -s http://localhost:8000/drift
 | 번호 | 요구사항 | 만들 파일 / 산출물 | 확인할 결과 | 진행 상태 |
 |---|---|---|---|---|
 | 1 | 데이터 생성과 저장소 구성 | `.gitignore`, `requirements.txt`, `data_gen.py`, `README.md` | `finance_data.csv` 10,000건 생성, `*.csv` Git 제외 확인, 요구사항 점검표 선행 커밋 | [x] |
-| 2 | 규칙 기반 베이스라인 | `notebooks/mission.ipynb` | `credit_score` 제외 6개 변수 기반 규칙 판정 구현 및 Test Set 성능 측정 | [ ] |
-| 3 | 전처리 파이프라인과 데이터 분할 | `notebooks/mission.ipynb` | `random_state=42` 분할, `Pipeline`/`ColumnTransformer` 모듈화, Train Set 전용 `fit` (데이터 누수 방지) | [ ] |
-| 4 | 규제 회귀 (신용 점수 예측) | `notebooks/mission.ipynb` (셀 출력 그래프) | Ridge/Lasso 중 1종, 크게 다른 Alpha 3개 계수 변화 그래프, Train/Test 오차(RMSE/MAE/R²) 기록 | [ ] |
-| 5 | 불균형 분류 (연체 위험 예측) | `notebooks/mission.ipynb` (셀 출력 그래프) | `credit_score` 제외 6개 변수, `class_weight='balanced'` 또는 `SMOTE`, Confusion Matrix / ROC-AUC / PR-AUC 그래프 및 수치 명시 | [ ] |
-| 6 | 앙상블 튜닝과 비교표 | `notebooks/mission.ipynb`, `README.md` | Random Forest `GridSearchCV`(조합 12개 이하), 동일 Test Set에서 규칙 기반/단일 모델/RF의 Accuracy·F1·AUC 비교표 | [ ] |
-| 7 | 비용 기반 정책 결정 | `notebooks/mission.ipynb`, `README.md` | 결과 확인 전 3종 비용·근거 설정, Validation/CV 기반 2-임계값 탐색, Test Set 1회 평가, 정책 3개 이상 비교표(승인/보류/거절률, 기대 손실), 배포 정책·비용 민감도·공정성(`age`) 근거 | [ ] |
+| 2 | 규칙 기반 베이스라인 | `notebooks/01_split_and_baseline.ipynb` | `credit_score` 제외 6개 변수 기반 규칙 판정 구현 및 Test Set 성능 측정 | [x] |
+| 3 | 전처리 파이프라인과 데이터 분할 | `notebooks/01_split_and_baseline.ipynb` | `random_state=42` 분할, `Pipeline`/`ColumnTransformer` 모듈화, Train Set 전용 `fit` (데이터 누수 방지) | [x] |
+| 4 | 규제 회귀 (신용 점수 예측) | `notebooks/02_credit_score_regression.ipynb` (셀 출력 그래프) | Ridge/Lasso 중 1종, 크게 다른 Alpha 3개 계수 변화 그래프, Train/Test 오차(RMSE/MAE/R²) 기록 | [ ] |
+| 5 | 불균형 분류 (연체 위험 예측) | `notebooks/03_overdue_classification.ipynb` (셀 출력 그래프) | `credit_score` 제외 6개 변수, `class_weight='balanced'` 또는 `SMOTE`, Confusion Matrix / ROC-AUC / PR-AUC 그래프 및 수치 명시 | [ ] |
+| 6 | 앙상블 튜닝과 비교표 | `notebooks/03_overdue_classification.ipynb`, `README.md` | Random Forest `GridSearchCV`(조합 12개 이하), 동일 Test Set에서 규칙 기반/단일 모델/RF의 Accuracy·F1·AUC 비교표 | [ ] |
+| 7 | 비용 기반 정책 결정 | `notebooks/04_cost_policy_and_export.ipynb`, `README.md` | 결과 확인 전 3종 비용·근거 설정, Validation/CV 기반 2-임계값 탐색, Test Set 1회 평가, 정책 3개 이상 비교표(승인/보류/거절률, 기대 손실), 배포 정책·비용 민감도·공정성(`age`) 근거 | [ ] |
 | 8 | 예측 API 서빙 및 드리프트 점검 | `model.joblib`, `app.py`, `decisions.jsonl`, `README.md` | `POST /predict` 판정 및 입력 검증(누락/형식/범위/extra 422), `decisions.jsonl` 기록, `GET /drift` 출력 원문 및 드리프트 기준·근거 기록 | [ ] |
 
 ---
