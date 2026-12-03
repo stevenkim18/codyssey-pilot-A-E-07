@@ -1,2 +1,17 @@
 subject.md
 docs/
+
+# Data files (required: exclude CSV from repository)
+*.csv
+
+# Virtual environment & Python cache
+.venv/
+__pycache__/
+*.py[cod]
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# macOS
+.DS_Store
+
