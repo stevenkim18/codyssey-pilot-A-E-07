@@ -147,7 +147,7 @@ curl -s http://localhost:8000/drift
 | 정책 | 승인율 | 보류율 | 거절률 | 기대 손실 | 잘못 승인 | 잘못 거절 | 보류 |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 규칙 기반 베이스라인 | 57.15 | 0.00 | 42.85 | 19.27 | 14건 | 631건 | 0건 |
-| RF 임계값 하나 0.5 (기본값) | 83.45 | 0.00 | 16.55 | 16.57 | 52건 | 143건 | 0건 |
+| RF 임계값 하나 0.5 (기본값) | 83.45 | 0.00 | 16.55 | 16.58 | 52건 | 143건 | 0건 |
 | RF 임계값 하나 0.21 | 73.65 | 0.00 | 26.35 | 12.95 | 21건 | 308건 | 0건 |
 | **RF 임계값 둘 0.11 / 0.63 (배포)** | **66.60** | **20.10** | **13.30** | **6.41** | **8건** | **96건** | **402건** |
 
@@ -214,7 +214,14 @@ POST /predict  (credit_score 열을 더함)         422  body.credit_score Extra
 {"checked_requests":0,"window":100,"method":"(최근 평균 - 학습 평균) / 학습 표준편차","unit":"학습 표준편차","threshold":0.5,"features":[],"drifted_features":[]}
 ```
 
-부채 비율 0.6 이상이고 최근 6개월 연체가 1회 이상인 Test Set 신청 100건을 보낸 뒤:
+부채 비율 0.6 이상이고 최근 6개월 연체가 1회 이상인 Test Set 신청 100건을 보낸 뒤 (`curl -s http://localhost:8000/drift` 원문):
+
+```text
+$ curl -s http://localhost:8000/drift
+{"checked_requests":100,"window":100,"method":"(최근 평균 - 학습 평균) / 학습 표준편차","unit":"학습 표준편차","threshold":0.5,"features":[{"feature":"overdue_count_6m","train_mean":0.5061,"recent_mean":1.2,"drift_std":0.9679,"drifted":true},{"feature":"debt_ratio","train_mean":0.5009,"recent_mean":0.7703,"drift_std":0.9362,"drifted":true},{"feature":"age","train_mean":44.7638,"recent_mean":43.71,"drift_std":-0.0733,"drifted":false},{"feature":"credit_card_count","train_mean":5.0163,"recent_mean":4.86,"drift_std":-0.0607,"drifted":false},{"feature":"annual_income","train_mean":5036.5544,"recent_mean":5080.5,"drift_std":0.0226,"drifted":false},{"feature":"spending_score","train_mean":49.7524,"recent_mean":49.66,"drift_std":-0.0032,"drifted":false}],"drifted_features":["overdue_count_6m","debt_ratio"]}
+```
+
+위 응답을 표로 정리하면 다음과 같습니다:
 
 ```text
 GET /drift  (최근 요청 100건, 기준 |drift| >= 0.5)
