@@ -73,7 +73,7 @@ curl -s http://localhost:8000/drift
 | 5 | 불균형 분류 (연체 위험 예측) | `notebooks/03_overdue_classification.ipynb` (셀 출력 그래프) | `credit_score` 제외 6개 변수, `class_weight='balanced'` 또는 `SMOTE`, Confusion Matrix / ROC-AUC / PR-AUC 그래프 및 수치 명시 | [x] |
 | 6 | 앙상블 튜닝과 비교표 | `notebooks/03_overdue_classification.ipynb`, `README.md` | Random Forest `GridSearchCV`(조합 12개 이하), 동일 Test Set에서 규칙 기반/단일 모델/RF의 Accuracy·F1·AUC 비교표 | [x] |
 | 7 | 비용 기반 정책 결정 | `notebooks/04_cost_policy_and_export.ipynb`, `README.md` | 결과 확인 전 3종 비용·근거 설정, Validation/CV 기반 2-임계값 탐색, Test Set 1회 평가, 정책 3개 이상 비교표(승인/보류/거절률, 기대 손실), 배포 정책·비용 민감도·공정성(`age`) 근거 | [x] |
-| 8 | 예측 API 서빙 및 드리프트 점검 | `model.joblib`, `app.py`, `decisions.jsonl`, `README.md` | `POST /predict` 판정 및 입력 검증(누락/형식/범위/extra 422), `decisions.jsonl` 기록, `GET /drift` 출력 원문 및 드리프트 기준·근거 기록 | [ ] |
+| 8 | 예측 API 서빙 및 드리프트 점검 | `model.joblib`, `app.py`, `decisions.jsonl`, `README.md` | `POST /predict` 판정 및 입력 검증(누락/형식/범위/extra 422), `decisions.jsonl` 기록, `GET /drift` 출력 원문 및 드리프트 기준·근거 기록 | [x] |
 
 ---
 
@@ -181,4 +181,57 @@ curl -s http://localhost:8000/drift
 - 정한 비용(500 / 50 / 10) 근처에서는 보류 비용이 30까지 올라도 임계값 둘 정책이 1위라, 비용 추정이 조금 틀려도 결론이 쉽게 바뀌지 않습니다.
 
 ### 5.3 예측 API 테스트 및 데이터 드리프트 기준 (요구사항 8)
-- 작성 예정
+
+서버는 시작할 때 `model.joblib`에서 Random Forest 파이프라인(전처리 포함), 승인 임계값 `0.11`, 거절 임계값 `0.63`, 입력 범위, Train Set 변수별 평균·표준편차를 읽습니다. 연체 확률이 `0.11` 미만이면 `approve`, `0.63` 초과면 `reject`, 그 사이면 `hold`입니다.
+
+#### 입력 검증 (Pydantic `Field(ge, le)` + `extra="forbid"`)
+- 범위: `finance_data.csv` 전체의 변수별 최솟값·최댓값 (`age` 20~69, `annual_income` 1500~12058, `spending_score` 1~99, `debt_ratio` 0~1, `credit_card_count` 1~9, `overdue_count_6m` 0~4)
+- 검증에 실패하면 모델을 호출하지 않고 422로 거절하며, `decisions.jsonl`에도 기록하지 않습니다.
+
+```text
+POST /predict  {"age":35,"annual_income":7000,"spending_score":50,"debt_ratio":0.2,"credit_card_count":3,"overdue_count_6m":0}
+200  {"probability":0.0032,"decision":"approve"}
+POST /predict  {"age":50,"annual_income":3500,"spending_score":60,"debt_ratio":0.6,"credit_card_count":4,"overdue_count_6m":1}
+200  {"probability":0.6033,"decision":"hold"}
+POST /predict  {"age":45,"annual_income":2200,"spending_score":40,"debt_ratio":0.9,"credit_card_count":5,"overdue_count_6m":3}
+200  {"probability":0.965,"decision":"reject"}
+
+POST /predict  (age 를 15 로 바꿈)             422  body.age Input should be greater than or equal to 20
+POST /predict  (debt_ratio 를 1.5 로 바꿈)     422  body.debt_ratio Input should be less than or equal to 1
+POST /predict  (debt_ratio 를 뺌)              422  body.debt_ratio Field required
+POST /predict  (age 를 "abc" 로 바꿈)          422  body.age Input should be a valid integer, unable to parse string as an integer
+POST /predict  (credit_score 열을 더함)         422  body.credit_score Extra inputs are not permitted
+```
+
+#### 데이터 드리프트 점검 (`GET /drift`)
+- 측정 방법: 변수별 `(최근 요청 평균 − Train 평균) / Train 표준편차` → 단위는 **Train 표준편차**
+- 점검할 최근 요청 수: `decisions.jsonl`의 최근 **100건** (더 적으면 있는 만큼)
+- 판정 기준: `|드리프트| ≥ 0.5` 이면 `drifted: true`로 표시
+
+서버 시작 직후(기록 없음):
+
+```text
+{"checked_requests":0,"window":100,"method":"(최근 평균 - 학습 평균) / 학습 표준편차","unit":"학습 표준편차","threshold":0.5,"features":[],"drifted_features":[]}
+```
+
+부채 비율 0.6 이상이고 최근 6개월 연체가 1회 이상인 Test Set 신청 100건을 보낸 뒤:
+
+```text
+GET /drift  (최근 요청 100건, 기준 |drift| >= 0.5)
+변수                  학습 평균   최근 평균   드리프트(학습 표준편차 단위)
+overdue_count_6m        0.51       1.20       0.97   DRIFT
+debt_ratio              0.50       0.77       0.94   DRIFT
+age                    44.76      43.71      -0.07
+credit_card_count       5.02       4.86      -0.06
+annual_income        5036.55    5080.50       0.02
+spending_score         49.75      49.66      -0.00
+drifted_features: ["overdue_count_6m", "debt_ratio"]
+```
+
+- `decisions.jsonl`에는 103건이 기록되어 있지만 `/drift`는 최근 100건만 점검합니다(`checked_requests: 100`). 422로 거절된 요청은 기록되지 않습니다.
+
+#### 드리프트 기준을 정한 이유
+- **측정 방법 (평균 이동량, 학습 표준편차 단위)**: 변수마다 단위가 달라(소득은 만원, 부채 비율은 0~1) 평균 차이를 그대로 비교할 수 없습니다. Train 표준편차로 나누면 모든 변수를 같은 잣대로 비교할 수 있고, 기준 통계(평균·표준편차)가 이미 `model.joblib`에 저장되어 서버가 바로 계산할 수 있습니다.
+- **최근 요청 100건**: 요청이 너무 적으면 평균이 우연히 크게 흔들립니다. 100건이면 평균의 우연한 흔들림(표준오차)이 약 `1/√100 = 0.1` 표준편차로 충분히 작고, 너무 많이 모으지 않아 분포 변화를 빨리 알아챌 수 있습니다. 요청이 100건보다 적으면 있는 만큼 점검합니다.
+- **판정 기준 |드리프트| ≥ 0.5**: 100건 기준 우연한 흔들림(0.1)의 5배라, 기준을 넘으면 우연이 아니라 입력 분포가 실제로 바뀐 것으로 볼 수 있습니다. 0.5 표준편차는 일반적으로 '중간 크기' 차이로 보는 수준이며, 모델의 판정 경계를 크게 움직일 만한 변화만 경보로 잡고 작은 흔들림에는 반응하지 않도록 했습니다.
+- **드리프트의 영향**: 위 점검에서는 `overdue_count_6m`과 `debt_ratio`가 학습 때보다 약 1 표준편차 높아졌습니다. 두 변수는 연체를 실제로 좌우하는 변수라, 이런 신청이 계속 들어오면 보류·거절이 늘어 심사 여력(보류율 20%)을 넘을 수 있고, 학습 때와 다른 고객층이라 모델 확률과 임계값의 신뢰도도 떨어집니다. 기준을 넘는 변수가 지속되면 최근 데이터로 재학습하고 임계값을 다시 정해야 합니다.
